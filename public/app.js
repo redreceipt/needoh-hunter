@@ -1,5 +1,5 @@
 const q=id=>document.getElementById(id);
-let data,stores=[],reg,sub,only=true,pushSetup=false;
+let data,stores=[],reg,sub,only=true,pushSetup=false,version;
 const when=t=>new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(t);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
 const shelfLabel={in_stock:'In stock',out_of_stock:'Sold out',unknown:'Unverified'};
@@ -42,7 +42,8 @@ function draw() {
 }
 async function load(){
   if(!stores.length)return draw();
-  try{const r=await fetch('/api/status?stores='+tracked().join(','));if(!r.ok)throw Error();data=await r.json();draw();
+  try{const r=await fetch('/api/status?stores='+tracked().join(','));if(!r.ok)throw Error();data=await r.json();
+    if(version&&data.version!==version)return location.reload();version=data.version;draw();
     q('alerts').hidden=!data.publicKey;
     if(data.publicKey&&!pushSetup){pushSetup=true;void init()}}
   catch{q('health').textContent='Dashboard unavailable';q('items').replaceChildren(el('p','Could not load inventory.','empty'))}

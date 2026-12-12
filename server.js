@@ -17,6 +17,7 @@ save('vapid.json', keys);
 webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@example.com', keys.publicKey, keys.privateKey);
 // stores: {[storeId]: {id, short, city, region, lastViewed, attemptAt, checkedAt, error, items, lastKnown}}
 const state = read('state.json', {stores: {}, events: []});
+const version = String(Date.now()); // open pages reload when this changes (i.e. after a deploy)
 let subs = read('subscriptions.json', []), running = false, pausedUntil = 0, discoveryTried = 0;
 const products = () => [...seed, ...(state.discovered ?? []).filter(d => !seed.some(s => s.id === d.id))];
 function prune() {
@@ -118,7 +119,7 @@ function status(ids) {
     for (const s of mine) {const r = fresh.has(s.id) ? s.items?.[p.id] : null; st[s.id] = r?.status ?? 'unknown'; if (r?.qty) qty[s.id] = r.qty}
     return {...p, status: aggregate(Object.values(st)), stores: st, qty};
   }).filter(x => Object.values(x.stores).some(v => v !== 'unknown'));
-  return {paused: pausedUntil > now, stores: mine.map(({id, short, checkedAt, attemptAt, error}) => ({id, short, checkedAt, attemptAt, error})), items, events: state.events.filter(e => mine.some(s => s.id === e.store)).slice(0, 15), publicKey: keys.publicKey};
+  return {version, paused: pausedUntil > now, stores: mine.map(({id, short, checkedAt, attemptAt, error}) => ({id, short, checkedAt, attemptAt, error})), items, events: state.events.filter(e => mine.some(s => s.id === e.store)).slice(0, 15), publicKey: keys.publicKey};
 }
 const assets = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/sw.js': 'sw.js', '/manifest.webmanifest': 'manifest.webmanifest', '/icon.png': 'icon.png', '/apple.png': 'apple.png'};
 const mime = {html: 'text/html', js: 'text/javascript', css: 'text/css', webmanifest: 'application/manifest+json', png: 'image/png'};
