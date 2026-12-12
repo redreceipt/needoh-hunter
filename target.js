@@ -8,12 +8,12 @@ export function targetStockUrl(storeId = '1870', products = seed) {
   u.searchParams.set('store_id', storeId);
   return u;
 }
-export function nearbyStoresUrl({lat, lng}) {
+export function nearbyStoresUrl(place) {
   const u = new URL('https://redsky.target.com/redsky_aggregations/v1/web/nearby_stores_v1');
   u.searchParams.set('key', apiKey);
   u.searchParams.set('limit', '3');
   u.searchParams.set('within', '25');
-  u.searchParams.set('place', lat + ',' + lng);
+  u.searchParams.set('place', place); // ZIP or "lat,lng"
   return u;
 }
 export function parseStores(data) {

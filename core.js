@@ -1,4 +1,6 @@
-export const interval = 600_000;
+export const interval = 600_000; // per-store check cadence
+export const capacity = 40; // most stores watched at once
+export const viewTtl = 86_400_000; // keep watching a store this long after its last view
 export const seed = [
   {id:'95288403', title:'NeeDoh Gummy Bear'},
   {id:'94619824', title:'NeeDoh Nice Cube Glitter & Glow'},
@@ -18,20 +20,28 @@ export function aggregate(statuses) {
   if (statuses.includes('in_stock')) return 'in_stock';
   return statuses.some(s => s === 'unknown') ? 'unknown' : 'out_of_stock';
 }
-export function record(state,snapshot) {
-  if(state.checkedAt && snapshot.captured<=state.checkedAt) return [];
-  const fresh=[],old=state.lastKnown??{},next={...old};
-  const visible=new Map([...seed,...(state.items??[])].map(x=>[x.id,{...x,status:'unknown',stores:{},qty:{}}]));
-  for(const item of snapshot.items) {
-    visible.set(item.id,{...visible.get(item.id),...item});
-    if(item.status!=='unknown') {
-      if(state.checkedAt && item.status==='in_stock' && old[item.id]!=='in_stock') fresh.push(item);
-      next[item.id]=item.status;
-    }
+// Stores with an alert subscriber or a recent viewer.
+export function watched(stores, subs, now) {
+  const subscribed = new Set(subs.flatMap(s => s.stores ?? []));
+  return Object.values(stores).filter(s => subscribed.has(s.id) || now - (s.lastViewed ?? 0) < viewTtl);
+}
+// Apply one store's reading. Returns items newly back in stock; a store's first reading is a silent baseline.
+export function recordStore(store, items, at) {
+  const fresh = [], known = store.lastKnown ??= {};
+  for (const x of items) if (x.status !== 'unknown') {
+    if (store.checkedAt && x.status === 'in_stock' && known[x.id] !== 'in_stock') fresh.push(x);
+    known[x.id] = x.status;
   }
-  state.lastKnown=next;
-  state.items=[...visible.values()];
-  state.checkedAt=snapshot.captured;
-  state.events=[...fresh.map(x=>({...x,at:snapshot.captured})),...(state.events??[])].slice(0,80);
+  store.items = Object.fromEntries(items.map(x => [x.id, {status: x.status, qty: x.quantity}]));
+  store.checkedAt = at;
   return fresh;
+}
+// One push per subscriber, covering only restocks at that subscriber's stores.
+export function alertsFor(subs, fresh, stores) {
+  return subs.flatMap(sub => {
+    const mine = fresh.filter(x => sub.stores?.includes(x.store));
+    if (!mine.length) return [];
+    const titles = [...new Set(mine.map(x => x.title))], where = [...new Set(mine.map(x => stores[x.store]?.short).filter(Boolean))];
+    return [{sub, payload: {title: titles.length === 1 ? titles[0] + ' is in stock' : titles.length + ' NeeDoh restocks', body: [...where, titles.slice(0, 3).join(', ')].join(' · '), url: '/', tag: 'restock-' + mine[0].at}}];
+  });
 }

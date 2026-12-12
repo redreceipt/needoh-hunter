@@ -8,7 +8,7 @@ npm ci --omit=dev --ignore-scripts
 mkdir -p "$HOME/.config/systemd/user"
 umask 077
 if [[ ! -e "$HOME/.config/needoh-hunter.env" ]]; then
-  printf '# EXE_OWNER_EMAIL=you@example.com\n# VAPID_SUBJECT=mailto:you@example.com\n' > "$HOME/.config/needoh-hunter.env"
+  printf '# VAPID_SUBJECT=mailto:you@example.com\n' > "$HOME/.config/needoh-hunter.env"
 fi
 unit="$HOME/.config/systemd/user/needoh-hunter.service"
 candidate="$(mktemp)"
