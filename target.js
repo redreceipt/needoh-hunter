@@ -8,6 +8,19 @@ export function targetStockUrl(storeId = '1870', products = seed) {
   u.searchParams.set('store_id', storeId);
   return u;
 }
+export function nearbyStoresUrl({lat, lng}) {
+  const u = new URL('https://redsky.target.com/redsky_aggregations/v1/web/nearby_stores_v1');
+  u.searchParams.set('key', apiKey);
+  u.searchParams.set('limit', '3');
+  u.searchParams.set('within', '25');
+  u.searchParams.set('place', lat + ',' + lng);
+  return u;
+}
+export function parseStores(data) {
+  const rows = data?.data?.nearby_stores?.stores;
+  if (!Array.isArray(rows)) throw Error('Target store lookup response missing stores');
+  return rows.filter(s => s?.store_id && !s.is_test_location).map(s => ({id: String(s.store_id), short: 'Target ' + s.location_name, city: s.mailing_address?.city, region: s.mailing_address?.region, miles: s.distance}));
+}
 export function parseTarget(data, storeId = '1870', products = seed) {
   const rows = data?.data?.product_summaries;
   if (!Array.isArray(rows)) throw Error('Target stock response missing product summaries');

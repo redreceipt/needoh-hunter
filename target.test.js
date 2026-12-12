@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseTarget} from './target.js';
+import {parseTarget, parseStores} from './target.js';
 import {seed} from './core.js';
 const row = (tcin, pickup, qty) => ({item: {tcin}, fulfillment: {shipping_options: {availability_status: 'OUT_OF_STOCK'}, store_options: [{location_id: '1870', order_pickup: {availability_status: pickup}, location_available_to_promise_quantity: qty}]}});
 const seedRows = rows => ({data: {product_summaries: rows}});
@@ -15,4 +15,8 @@ test('missing products fail closed as unknown', () => {
   assert.equal(snap.items[0].status, 'out_of_stock');
   assert.equal(snap.items[1].status, 'unknown');
   assert.throws(() => parseTarget({}), /missing product summaries/);
+});test('maps nearby stores and skips test locations', () => {
+  const store = (id, name, test = false) => ({store_id: id, location_name: name, is_test_location: test, distance: 2.19, mailing_address: {city: 'Simpsonville', region: 'SC'}});
+  assert.deepEqual(parseStores({data: {nearby_stores: {stores: [store('1870', 'Simpsonville'), store('9999', 'Lab', true)]}}}), [{id: '1870', short: 'Target Simpsonville', city: 'Simpsonville', region: 'SC', miles: 2.19}]);
+  assert.throws(() => parseStores({}), /missing stores/);
 });

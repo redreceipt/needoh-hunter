@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import webpush from 'web-push';
-import {interval, seed, record, stores, aggregate} from './core.js';
-import {targetStockUrl, targetApiKey, parseTarget} from './target.js';
+import {interval, seed, record, aggregate} from './core.js';
+import {targetStockUrl, targetApiKey, parseTarget, nearbyStoresUrl, parseStores} from './target.js';
 import {discoverNeedoh} from './discovery.js';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const data = path.resolve(process.env.DATA_DIR || path.join(root, 'data'));
@@ -18,7 +18,27 @@ const keys = read('vapid.json', null) ?? webpush.generateVAPIDKeys();
 save('vapid.json', keys);
 webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@example.com', keys.publicKey, keys.privateKey);
 const state = read('state.json', {items: seed.map(x => ({...x, status: 'unknown', stores: {}})), lastKnown: {}, events: [], checkedAt: null});
-let subs = read('subscriptions.json', []), running = false, error = null, lastAttempt = null, nextCheck = null, blocked = false;
+state.stores ??= [];
+let subs = read('subscriptions.json', []), running = false, error = null, lastAttempt = null, nextCheck = null, blocked = false, timer;
+function schedule(ms) {clearTimeout(timer); timer = setTimeout(check, ms); timer.unref()}
+const storeKey = (stores = state.stores) => stores.map(s => s.id).join();
+const miles = (a, b) => {
+  const r = Math.PI / 180, h = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2;
+  return 7917.6 * Math.asin(Math.sqrt(h));
+};
+// Watch the Targets nearest the owner's device. A new store set starts a fresh silent baseline.
+async function locate({lat, lng}) {
+  if (![lat, lng].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw Error('Invalid location.');
+  const here = {lat: +lat.toFixed(3), lng: +lng.toFixed(3)};
+  if (state.location && state.stores.length && miles(state.location, here) < 1) return;
+  const found = parseStores(await getJson(nearbyStoresUrl(here)));
+  if (!found.length) throw Error('No Target stores within 25 miles.');
+  const changed = storeKey(found) !== storeKey();
+  Object.assign(state, {location: here, stores: found});
+  if (changed) Object.assign(state, {items: [], lastKnown: {}, checkedAt: null});
+  save('state.json', state);
+  if (changed && !running && !blocked) schedule(0);
+}
 function safeSub(p) {
   const u = new URL(p?.endpoint);
   const allowed = u.hostname === 'web.push.apple.com' || u.hostname.endsWith('.push.apple.com') || u.hostname === 'fcm.googleapis.com' || u.hostname === 'updates.push.services.mozilla.com' || u.hostname.endsWith('.notify.windows.com');
@@ -52,7 +72,9 @@ async function getJson(u) {
 async function check() {
   if (running || blocked) return;
   running = true; lastAttempt = Date.now(); nextCheck = lastAttempt + interval;
+  const stores = state.stores, key = storeKey();
   try {
+    if (!stores.length) return;
     if (!state.discoveredAt || Date.now() - state.discoveredAt > 86400000) {
       state.discovered = await discoverNeedoh();
       state.discoveredAt = Date.now();
@@ -74,19 +96,20 @@ async function check() {
         st[s.id] = r?.status ?? 'unknown';
         if (r?.quantity) qty[s.id] = r.quantity;
       });
-      return {...p, status: aggregate(Object.values(st)), stores: st, qty};
+      return {...p, status: aggregate(Object.values(st)), stores: st, qty, where: stores.filter(s => st[s.id] === 'in_stock').map(s => s.short)};
     });
+    if (storeKey() !== key) return; // moved mid-check
     const fresh = record(state, {captured: Date.now(), items});
     for (const x of state.items) for (const k of Object.keys(x.stores)) if (!stores.some(s => s.id === k)) delete x.stores[k];
     save('state.json', state); error = null;
     if (fresh.length) {
       const first = fresh[0];
-      const where = [...new Set(fresh.flatMap(x => Object.entries(x.stores).filter(([, s]) => s === 'in_stock').map(([id]) => stores.find(s => s.id === id)?.short).filter(Boolean)))];
+      const where = [...new Set(fresh.flatMap(x => x.where))];
       const payload = {title: fresh.length === 1 ? first.title + ' is in stock' : fresh.length + ' NeeDoh restocks', body: (where.length ? where.join(' · ') + ' · ' : '') + fresh.map(x => x.title).slice(0, 3).join(', '), url: '/', tag: 'restock-' + Date.now()};
       await Promise.all(subs.map(s => push(s, payload)));
     }
   } catch (e) {error = /^Target/.test(e.message) ? e.message : 'Stock check could not be reached or read'; console.warn(e)}
-  finally {running = false; if (blocked) nextCheck = null; else setTimeout(check, Math.max(500, nextCheck - Date.now())).unref()}
+  finally {running = false; if (blocked) nextCheck = null; else schedule(storeKey() !== key ? 0 : Math.max(500, nextCheck - Date.now()))}
 }
 const assets = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/sw.js': 'sw.js', '/manifest.webmanifest': 'manifest.webmanifest', '/icon.png': 'icon.png', '/apple.png': 'apple.png'};
 const mime = {html: 'text/html', js: 'text/javascript', css: 'text/css', webmanifest: 'application/manifest+json', png: 'image/png'};
@@ -102,10 +125,14 @@ const handler = async (req, res) => {
   res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
   const u = new URL(req.url, 'http://localhost');
   if (req.method === 'GET' && assets[u.pathname]) {const file = assets[u.pathname]; res.writeHead(200, {'content-type': mime[file.split('.').at(-1)]}); fs.createReadStream(path.join(root, 'public', file)).pipe(res); return}
-  if (req.method === 'GET' && u.pathname === '/api/status') return json(res, 200, {blocked, error, lastAttempt, nextCheck, checkedAt: state.checkedAt, items: state.items, events: state.events, stores, publicKey: canManage ? keys.publicKey : null, ownerUrl: canManage ? null : ownerUrl});
-  if (req.method === 'POST' && ['/api/subscribe', '/api/unsubscribe', '/api/test'].includes(u.pathname)) {
+  if (req.method === 'GET' && u.pathname === '/api/status') return json(res, 200, {blocked, error, lastAttempt, nextCheck, checkedAt: state.checkedAt, items: state.items, events: state.events, stores: state.stores, publicKey: canManage ? keys.publicKey : null, ownerUrl: canManage ? null : ownerUrl});
+  if (req.method === 'POST' && ['/api/subscribe', '/api/unsubscribe', '/api/test', '/api/location'].includes(u.pathname)) {
     if (!canManage) return json(res, 404, {error: 'Not found'});
     if (req.headers['sec-fetch-site'] !== 'same-origin' || !req.headers['content-type']?.startsWith('application/json')) return json(res, 403, {error: 'Open the dashboard to manage alerts.'});
+    if (u.pathname === '/api/location') {
+      try {await locate(await body(req)); return json(res, 200, {ok: true})}
+      catch (e) {return json(res, 400, {error: e.message})}
+    }
     try {
       const s = safeSub(await body(req)), found = subs.some(x => x.endpoint === s.endpoint);
       if (u.pathname === '/api/subscribe') {if (!found && subs.length >= 12) return json(res, 409, {error: 'Device limit reached.'}); subs = [...subs.filter(x => x.endpoint !== s.endpoint), s]; save('subscriptions.json', subs);}

@@ -1,8 +1,3 @@
-export const stores = [
-  {id:'1870', short:'Target Simpsonville'},
-  {id:'1182', short:'Target Woodruff'},
-  {id:'1937', short:'Target Taylors'}
-];
 export const interval = 600_000;
 export const seed = [
   {id:'95288403', title:'NeeDoh Gummy Bear'},
