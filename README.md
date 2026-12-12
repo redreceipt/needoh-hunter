@@ -1,5 +1,5 @@
 # NeeDoh Hunter
-Private exe.dev dashboard that watches NeeDoh shelf stock at the 3 Target stores nearest the owner (within 25 miles), and sends web-push alerts on restocks.
+An exe.dev dashboard that watches NeeDoh shelf stock at the 3 Target stores nearest the owner (within 25 miles), and sends web-push alerts on restocks.
 
 ## How it works
 - Location: the signed-in owner taps **Use my location** (refreshed automatically on open once allowed). The server looks up the nearest stores via Target's `nearby_stores_v1` and keeps them in `data/state.json`. Moving to a different set of stores starts a new silent baseline.
@@ -26,3 +26,7 @@ In Safari, Share → Add to Home Screen. Open it from the icon, sign in via **Ow
 
 ## Tests
 `npm test`
+
+## License
+
+MIT
